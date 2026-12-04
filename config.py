@@ -9,7 +9,7 @@ TOPICO_NOTIF = int(os.getenv("TOPICO_NOTIFICACOES"))
 if not TOKEN:
     raise ValueError("❌ BOT_TOKEN não configurado em .env")
 
-RARIDADES = {"rara", "lendaria"}            # ajuste conforme as suas
+RARIDADES = {"rara", "lendaria"}
 CATEGORIAS = {"musiwand", "animawand", "cinewand", "gamewand", "multiwand"}
 MAX_ABERTOS = 3                             # pedidos abertos por usuário
 TEMPO_SEM_RESPOSTA = 3600                   # 1 hora
@@ -26,3 +26,6 @@ USO = (
     "✂️ Imagem fora da proporção 3:4? Envie a foto com a legenda /recortar "
     "(ou responda a uma foto com /recortar) para cortar automaticamente no centro!"
 )
+
+PASTA_IMAGENS = os.getenv("PASTA_IMAGENS")
+URL_BASE_IMAGENS = os.getenv("URL_BASE_IMAGENS")

@@ -6,6 +6,7 @@ from telegram.ext import ContextTypes
 from services.imagens import verificar_proporcao, recortar_no_centro
 from services.pedidos import pedidos, interpretar
 from jobs import notificar_sem_resposta
+from services.armazenamento import salvar_imagem
 
 # /recortar na legenda da foto OU respondendo a uma foto
 async def recortar(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -89,6 +90,13 @@ async def adicao(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
         return
 
+    try:
+        url_imagem = await salvar_imagem(context.bot, file_id)
+    except Exception as e:
+        print("ERRO AO SALVAR IMAGEM:", e)
+        await m.reply_text("❌ Não consegui salvar a imagem. Tente de novo em instantes.")
+        return
+
     n = context.bot_data["contador"] = context.bot_data.get("contador", 0) + 1
     nome_topico = f"Adição #{n} - {dados['nome']} ({dados['col']})"[:128]
 
@@ -114,7 +122,7 @@ async def adicao(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
         # linha pronta pro /addcarta (toque pra copiar)
         linha = (f"/addcarta {dados['nome']},{dados['raridade']},{dados['col']},{dados['categ']},"
-                 f"{dados['tag'] or ''},URL_DA_IMAGEM,{dados['creditos'] or ''}")
+                 f"{dados['tag'] or ''},{url_imagem},{dados['creditos'] or ''}")
         await context.bot.send_message(
             GRUPO, message_thread_id=thread_id, parse_mode="HTML",
             text=f"<code>{html.escape(linha)}</code>\n\nDepois de cadastrar, use /aprovar [id da carta] ou /rejeitar [motivo].",
