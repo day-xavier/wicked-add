@@ -22,7 +22,7 @@ USO = (
     "📌 Envie a imagem da carta juntamente com esta legenda:\n\n"
     "/adicao nome, raridade, coleção, categoria, tag, créditos\n\n"
     "Tag e créditos são opcionais (deixe vazio se não tiver).\n"
-    "Exemplo: /adicao Batman, lendaria, DC Comics, Liga da Justiça\n\n"
+    "Exemplo: /adicao Batman, lendaria, DC Comics, animawand, Liga da Justiça\n\n"
     "✂️ Imagem fora da proporção 3:4? Envie a foto com a legenda /recortar "
     "(ou responda a uma foto com /recortar) para cortar automaticamente no centro!"
 )
