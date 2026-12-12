@@ -21,3 +21,29 @@ def interpretar(legenda: str):
     creditos = ", ".join(campos[5:]).strip() or None if len(campos) > 5 else None
     return {"nome": nome, "raridade": raridade.lower(), "col": col,
             "categ": categ.capitalize(), "tag": tag, "creditos": creditos}, None
+
+
+def topicos(context):
+    # user_id -> thread_id do tópico da pessoa
+    return context.bot_data.setdefault("topicos_usuarios", {})
+
+
+def mapa_msgs(context):
+    # message_id da foto/linha no grupo -> chave do pedido
+    return context.bot_data.setdefault("msg_pedido", {})
+
+
+def achar_pedido(context, m):
+    """Devolve (pedido, erro) para um comando digitado dentro de um tópico."""
+    todos = pedidos(context)
+    if m.reply_to_message:
+        chave = mapa_msgs(context).get(m.reply_to_message.message_id)
+        if chave in todos:
+            return todos[chave], None
+    abertos = [p for p in todos.values()
+               if p.get("thread_id") == m.message_thread_id and p["status"] == "aberto"]
+    if len(abertos) == 1:
+        return abertos[0], None
+    if not abertos:
+        return None, "Não há pedido aberto neste tópico."
+    return None, "Há mais de um pedido aberto aqui. Responda à mensagem do pedido com o comando."
