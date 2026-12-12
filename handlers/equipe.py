@@ -1,10 +1,12 @@
-
-from config import GRUPO, TEMPO_DELETAR
+# handlers/equipe.py
 from telegram import Update
 from telegram.ext import ContextTypes
-from services.pedidos import pedidos
-from jobs import excluir_topico, reagendar_aviso
+from config import GRUPO
+from services.pedidos import pedidos, topicos, achar_pedido
+from jobs import reagendar_aviso
 
+
+# /responder (mod no tópico da pessoa OU usuário no privado)
 async def responder(update: Update, context: ContextTypes.DEFAULT_TYPE):
     m = update.message
     texto = " ".join(context.args)
@@ -12,48 +14,57 @@ async def responder(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await m.reply_text("Use: /responder sua mensagem")
         return
 
-    # moderador, dentro de um tópico
+    # moderador, dentro do tópico de uma pessoa
     if update.effective_chat.id == GRUPO and m.message_thread_id is not None:
-        p = pedidos(context).get(m.message_thread_id)
-        if not p:
+        thread_id = m.message_thread_id
+        usuario_id = next((u for u, t in topicos(context).items() if t == thread_id), None)
+        if not usuario_id:
             await m.reply_text("❌ Não encontrei o usuário deste tópico.")
             return
+
         await context.bot.send_message(
-            p["usuario_id"],
-            f"💬 RESPOSTA DA EQUIPE (pedido #{p['numero']})\n\n{texto}\n\nPra responder: /responder sua mensagem",
+            usuario_id,
+            f"💬 RESPOSTA DA EQUIPE\n\n{texto}\n\nPra responder: /responder sua mensagem",
         )
-        reagendar_aviso(context, m.message_thread_id, p["nome_topico"])
+
+        # reinicia o contador de 'sem resposta' dos pedidos abertos deste tópico
+        for p in pedidos(context).values():
+            if p.get("thread_id") == thread_id and p["status"] == "aberto":
+                reagendar_aviso(context, f"p{p['numero']}", p["nome_topico"], thread_id)
+
         await m.reply_text("✅ Enviado ao usuário. Contador reiniciado.")
         return
 
-    # usuário, no privado
+    # usuário, no privado: a mensagem vai pro tópico dele
     if update.effective_chat.id > 0:
-        abertos = [(t, p) for t, p in pedidos(context).items()
-                   if p["usuario_id"] == update.effective_user.id and p["status"] == "aberto"]
-        if not abertos:
-            await m.reply_text("❌ Você não tem nenhum pedido em aberto.")
+        thread_id = topicos(context).get(update.effective_user.id)
+        if not thread_id:
+            await m.reply_text("❌ Você ainda não tem nenhum pedido.")
             return
-        thread_id, p = abertos[-1]          # o mais recente
         await context.bot.send_message(
             GRUPO, message_thread_id=thread_id, text=f"👤 RESPOSTA DO USUÁRIO\n\n{texto}")
-        await m.reply_text(f"✅ Enviado à equipe (pedido #{p['numero']}).")
+        await m.reply_text("✅ Enviado à equipe.")
         return
 
-    await m.reply_text("❌ Use /responder dentro de um pedido ou no privado do bot.")
+    await m.reply_text("❌ Use /responder dentro do tópico de um usuário ou no privado do bot.")
 
 
-# /aprovar [id da carta]  e  /rejeitar [motivo]  (dentro do tópico)
+# /aprovar [id da carta]  e  /rejeitar [motivo]  (dentro do tópico da pessoa)
 async def finalizar(update: Update, context: ContextTypes.DEFAULT_TYPE, status: str):
     m = update.message
-    thread_id = m.message_thread_id
-    p = pedidos(context).get(thread_id) if thread_id else None
-    if update.effective_chat.id != GRUPO or not p:
+    if update.effective_chat.id != GRUPO or m.message_thread_id is None:
         await m.reply_text("Use este comando dentro do tópico de um pedido.")
+        return
+
+    p, erro = achar_pedido(context, m)
+    if erro:
+        await m.reply_text(f"⚠️ {erro}")
         return
     if p["status"] != "aberto":
         await m.reply_text("⚠️ Este pedido já foi finalizado.")
         return
 
+    chave = f"p{p['numero']}"
     extra = " ".join(context.args)
     if status == "aprovado":
         msg = f"✅ Seu pedido #{p['numero']} ({p['nome']}) foi aprovado!"
@@ -65,7 +76,7 @@ async def finalizar(update: Update, context: ContextTypes.DEFAULT_TYPE, status: 
             msg += f"\nMotivo: {extra}"
 
     p["status"] = status
-    for job in context.job_queue.get_jobs_by_name(f"sem_resposta_{thread_id}"):
+    for job in context.job_queue.get_jobs_by_name(f"sem_resposta_{chave}"):
         job.schedule_removal()
 
     try:
@@ -74,19 +85,9 @@ async def finalizar(update: Update, context: ContextTypes.DEFAULT_TYPE, status: 
         await m.reply_text("⚠️ Não consegui avisar o usuário (ele pode ter bloqueado o bot).")
         print("Erro ao avisar usuário:", e)
 
+    # o tópico é da pessoa: não fecha, não renomeia e não exclui
     emoji = "✅" if status == "aprovado" else "❌"
-    try:
-        await context.bot.edit_forum_topic(GRUPO, thread_id, name=f"{emoji} {p['nome_topico']}"[:128])
-        await context.bot.close_forum_topic(GRUPO, thread_id)
-    except Exception as e:
-        print("Erro ao fechar tópico:", e)
-
-    context.job_queue.run_once(
-        excluir_topico, when=TEMPO_DELETAR,
-        data={"thread_id": thread_id, "nome_topico": p["nome_topico"]},
-        name=f"excluir_{thread_id}",
-    )
-    await m.reply_text(f"🔒 Pedido {status}. O tópico será excluído em 24h.")
+    await m.reply_text(f"{emoji} Pedido #{p['numero']} ({p['nome']}) {status}.")
 
 
 async def aprovar(update, context):
