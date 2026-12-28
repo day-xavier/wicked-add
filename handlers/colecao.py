@@ -4,9 +4,11 @@
 #   (a pessoa manda uma imagem por mensagem, com a legenda: nome, raridade, tag, créditos)
 #   /lista  /remover N  /cancelar         -> conferir e ajustar o rascunho
 #   /finalizar                            -> manda tudo pro grupo, como UM pedido
+import asyncio
 import html
 import traceback
 from telegram import Update, InputMediaPhoto, InputMediaDocument
+from telegram.error import BadRequest, RetryAfter
 from telegram.ext import ContextTypes
 from config import (GRUPO, TOPICO_NOTIF, TEMPO_SEM_RESPOSTA,
                     RARIDADES, CATEGORIAS, MAX_CARTAS_COLECAO)
@@ -17,6 +19,7 @@ from handlers.usuario import obter_topico
 from jobs import notificar_sem_resposta
 
 CARTAS_POR_ADDCARTA = 10   # limite do /addcarta do kittybot
+ENVIAR_TODAS_JUNTAS = True  # no fim, também manda as linhas juntas (até 10 por comando), pra quando estiver tudo certo
 
 
 def campo(txt):
@@ -186,6 +189,31 @@ async def cancelar_colecao(update: Update, context: ContextTypes.DEFAULT_TYPE):
     await m.reply_text(f"🗑️ Coleção {r['col']} descartada ({len(r['cartas'])} cartas).")
 
 
+async def com_retry(func, *args, **kwargs):
+    """Se o Telegram mandar esperar (limite de mensagens por minuto), espera e tenta de novo."""
+    for _ in range(3):
+        try:
+            return await func(*args, **kwargs)
+        except RetryAfter as e:
+            await asyncio.sleep(e.retry_after + 1)
+    return await func(*args, **kwargs)
+
+
+def linha_addcarta(c, r):
+    """Os 7 campos que o /addcarta do kittybot espera, de uma carta."""
+    return ",".join([campo(c["nome"]), c["raridade"], campo(r["col"]), r["categ"],
+                     campo(c["tag"]), c["url"], campo(c["creditos"])])
+
+
+async def enviar_linha(context, thread_id, texto, reply_id):
+    """Manda uma mensagem no tópico respondendo à imagem da carta (se não der, manda sem responder)."""
+    kw = dict(message_thread_id=thread_id, parse_mode="HTML", text=texto)
+    try:
+        return await com_retry(context.bot.send_message, GRUPO, reply_to_message_id=reply_id, **kw)
+    except BadRequest:
+        return await com_retry(context.bot.send_message, GRUPO, **kw)
+
+
 def blocos_midia(cartas):
     """Álbuns do Telegram: até 10 itens, e não dá pra misturar foto com documento."""
     for eh_foto in (True, False):
@@ -224,6 +252,9 @@ async def enviar_colecao(update: Update, context: ContextTypes.DEFAULT_TYPE):
     chave = f"p{n}"
     titulo = f"Coleção #{n} - {r['col']} ({len(cartas)} cartas)"[:128]
 
+    if len(cartas) > 10:
+        await m.reply_text(f"⏳ Enviando {len(cartas)} cartas pra equipe, pode levar um pouco...")
+
     try:
         thread_id = await obter_topico(context, user)
 
@@ -245,6 +276,7 @@ async def enviar_colecao(update: Update, context: ContextTypes.DEFAULT_TYPE):
             mapa_msgs(context)[msg.message_id] = chave
 
         # 2) as imagens, em álbuns
+        id_midia = {}   # número da carta -> mensagem da imagem no grupo
         for eh_foto, bloco in blocos_midia(cartas):
             legendas = [f"{c['idx']}. {c['nome']} ({c['raridade']})" for c in bloco]
             if len(bloco) == 1:
@@ -257,20 +289,28 @@ async def enviar_colecao(update: Update, context: ContextTypes.DEFAULT_TYPE):
                 msgs = await context.bot.send_media_group(GRUPO, midia, message_thread_id=thread_id)
             for msg in msgs:
                 mapa_msgs(context)[msg.message_id] = chave
+            for c, msg in zip(bloco, msgs):
+                id_midia[c["idx"]] = msg.message_id
 
-        # 3) as linhas do /addcarta (até 10 cartas por comando, separadas por ;)
-        linhas = [
-            ",".join([campo(c["nome"]), c["raridade"], campo(r["col"]), r["categ"],
-                      campo(c["tag"]), c["url"], campo(c["creditos"])])
-            for c in cartas
-        ]
-        for i in range(0, len(linhas), CARTAS_POR_ADDCARTA):
-            texto = "/addcarta " + "; ".join(linhas[i:i + CARTAS_POR_ADDCARTA])
-            msg = await context.bot.send_message(
-                GRUPO, message_thread_id=thread_id, parse_mode="HTML",
-                text=f"<code>{html.escape(texto)}</code>",
-            )
+        # 3) UMA mensagem /addcarta por carta, respondendo à imagem dela
+        for c in cartas:
+            texto = (f"{c['idx']}. {html.escape(c['nome'])} ({c['raridade']})\n"
+                     f"<code>{html.escape('/addcarta ' + linha_addcarta(c, r))}</code>")
+            msg = await enviar_linha(context, thread_id, texto, id_midia.get(c["idx"]))
             mapa_msgs(context)[msg.message_id] = chave
+            await asyncio.sleep(0.3)
+
+        # 4) (opcional) todas de uma vez, pra quando estiver tudo certo
+        if ENVIAR_TODAS_JUNTAS and len(cartas) > 1:
+            linhas = [linha_addcarta(c, r) for c in cartas]
+            for i in range(0, len(linhas), CARTAS_POR_ADDCARTA):
+                fim_bloco = min(i + CARTAS_POR_ADDCARTA, len(linhas))
+                texto = (f"📦 Todas de uma vez, cartas {i + 1} a {fim_bloco} "
+                         "(só use se estiver tudo certo; senão cadastre uma por uma):\n"
+                         f"<code>{html.escape('/addcarta ' + '; '.join(linhas[i:fim_bloco]))}</code>")
+                msg = await enviar_linha(context, thread_id, texto, None)
+                mapa_msgs(context)[msg.message_id] = chave
+                await asyncio.sleep(0.3)
 
     except Exception as e:
         print("ERRO AO ENVIAR COLEÇÃO:", e)
