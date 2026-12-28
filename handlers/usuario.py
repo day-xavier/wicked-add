@@ -1,6 +1,6 @@
 # handlers/usuario.py
 import html
-from config import GRUPO, TOPICO_NOTIF, MAX_ABERTOS, TEMPO_SEM_RESPOSTA, USO
+from config import GRUPO, TOPICO_NOTIF, TEMPO_SEM_RESPOSTA, USO
 from telegram import Update
 from telegram.ext import ContextTypes
 from services.imagens import verificar_proporcao, recortar_no_centro
@@ -72,12 +72,6 @@ async def adicao(update: Update, context: ContextTypes.DEFAULT_TYPE):
     dados, erro = interpretar(m.caption or "")
     if erro:
         await m.reply_text(f"❌ {erro}\n\n{USO}")
-        return
-
-    abertos = [p for p in pedidos(context).values()
-               if p["usuario_id"] == user.id and p["status"] == "aberto"]
-    if len(abertos) >= MAX_ABERTOS:
-        await m.reply_text(f"❌ Você já tem {MAX_ABERTOS} pedidos em aberto. Aguarde a equipe responder.")
         return
 
     eh_foto = bool(m.photo)

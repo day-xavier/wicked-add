@@ -1,7 +1,7 @@
 # handlers/equipe.py
 from telegram import Update
 from telegram.ext import ContextTypes
-from config import GRUPO
+from config import GRUPO, is_staff
 from services.pedidos import pedidos, topicos, achar_pedido
 from jobs import reagendar_aviso
 
@@ -14,8 +14,12 @@ async def responder(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await m.reply_text("Use: /responder sua mensagem")
         return
 
-    # moderador, dentro do tópico de uma pessoa
+    # moderador, dentro do tópico de uma pessoa (só staff)
     if update.effective_chat.id == GRUPO and m.message_thread_id is not None:
+        if not is_staff(update.effective_user.id):
+            await m.reply_text("❌ Você não tem permissão para usar este comando.")
+            return
+
         thread_id = m.message_thread_id
         usuario_id = next((u for u, t in topicos(context).items() if t == thread_id), None)
         if not usuario_id:
@@ -35,7 +39,7 @@ async def responder(update: Update, context: ContextTypes.DEFAULT_TYPE):
         await m.reply_text("✅ Enviado ao usuário. Contador reiniciado.")
         return
 
-    # usuário, no privado: a mensagem vai pro tópico dele
+    # usuário, no privado: a mensagem vai pro tópico dele (liberado pra todos)
     if update.effective_chat.id > 0:
         thread_id = topicos(context).get(update.effective_user.id)
         if not thread_id:
@@ -91,13 +95,22 @@ async def finalizar(update: Update, context: ContextTypes.DEFAULT_TYPE, status: 
 
 
 async def aprovar(update, context):
+    if not is_staff(update.effective_user.id):
+        await update.message.reply_text("❌ Você não tem permissão para usar este comando.")
+        return
     await finalizar(update, context, "aprovado")
 
 
 async def rejeitar(update, context):
+    if not is_staff(update.effective_user.id):
+        await update.message.reply_text("❌ Você não tem permissão para usar este comando.")
+        return
     await finalizar(update, context, "rejeitado")
 
 
 async def id_grupo(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not is_staff(update.effective_user.id):
+        await update.message.reply_text("❌ Você não tem permissão para usar este comando.")
+        return
     await update.message.reply_text(
         f"ID do grupo: {update.effective_chat.id}\nID do tópico: {update.message.message_thread_id}")
