@@ -4,8 +4,13 @@ from telegram.ext import (Application, CommandHandler, MessageHandler,
 from config import TOKEN
 from handlers.usuario import start, adicao, recortar
 from handlers.equipe import responder, aprovar, rejeitar, id_grupo
+from handlers.colecao import (colecao_cmd, receber_carta, ver_lista,
+                              remover_item, cancelar_colecao, enviar_colecao)
 
 def main():
+
+    privado = filters.ChatType.PRIVATE
+    com_imagem = filters.PHOTO | filters.Document.IMAGE
 
     app = (Application.builder().token(TOKEN)
         .persistence(PicklePersistence(filepath="adicoes.pkl")).build())
@@ -23,7 +28,12 @@ def main():
     app.add_handler(MessageHandler(
         filters.ChatType.PRIVATE & filters.CaptionRegex(r"^/recortar") &
         (filters.PHOTO | filters.Document.IMAGE), recortar))
-
+    app.add_handler(CommandHandler("colecao", colecao_cmd, filters=privado))
+    app.add_handler(CommandHandler("lista", ver_lista, filters=privado))
+    app.add_handler(CommandHandler("remover", remover_item, filters=privado))
+    app.add_handler(CommandHandler("cancelar", cancelar_colecao, filters=privado))
+    app.add_handler(CommandHandler("finalizar", enviar_colecao, filters=privado))
+    app.add_handler(MessageHandler(privado & com_imagem, receber_carta))
     print("Bot de adições iniciado!")
     app.run_polling()
 
