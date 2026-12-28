@@ -2,6 +2,7 @@ from telegram.ext import (Application, CommandHandler, MessageHandler,
                          PicklePersistence, filters)
 
 from config import TOKEN
+from logs import registrar_uso
 from handlers.usuario import start, adicao, recortar
 from handlers.equipe import responder, aprovar, rejeitar, id_grupo
 from handlers.colecao import (colecao_cmd, receber_carta, ver_lista,
@@ -16,6 +17,7 @@ def main():
         .connect_timeout(30).read_timeout(30)
         .write_timeout(30).pool_timeout(30)
         .persistence(PicklePersistence(filepath="adicoes.pkl")).build())
+    app.add_handler(MessageHandler(filters.UpdateType.MESSAGE, registrar_uso), group=-1)
 
     app.add_handler(CommandHandler("start", start))
     app.add_handler(CommandHandler("adicao", start))     # sem imagem: mostra como usar
