@@ -5,6 +5,7 @@
 #   /lista  /remover N  /cancelar         -> conferir e ajustar o rascunho
 #   /finalizar                            -> manda tudo pro grupo, como UM pedido
 import html
+import traceback
 from telegram import Update, InputMediaPhoto, InputMediaDocument
 from telegram.ext import ContextTypes
 from config import (GRUPO, TOPICO_NOTIF, TEMPO_SEM_RESPOSTA,
@@ -271,6 +272,17 @@ async def enviar_colecao(update: Update, context: ContextTypes.DEFAULT_TYPE):
             )
             mapa_msgs(context)[msg.message_id] = chave
 
+    except Exception as e:
+        print("ERRO AO ENVIAR COLEÇÃO:", e)
+        traceback.print_exc()
+        pedidos(context).pop(chave, None)   # o rascunho continua salvo pra você tentar de novo
+        await m.reply_text("❌ Não consegui enviar sua coleção agora. Sua lista continua salva, tente /finalizar de novo em instantes.")
+        return
+
+    # a partir daqui as cartas já estão no grupo: o pedido vale mesmo se um aviso falhar
+    context.user_data.pop("rascunho", None)   # as imagens ficam no servidor
+
+    try:
         msg = await context.bot.send_message(
             GRUPO, message_thread_id=thread_id,
             text=("Depois de cadastrar, use /aprovar [ids das cartas] ou /rejeitar [motivo], "
@@ -288,14 +300,12 @@ async def enviar_colecao(update: Update, context: ContextTypes.DEFAULT_TYPE):
             data={"thread_id": thread_id, "nome_topico": titulo, "chave": chave},
             name=f"sem_resposta_{chave}",
         )
-
-        context.user_data.pop("rascunho", None)   # as imagens ficam no servidor
-        await m.reply_text(
-            f"✅ Coleção #{n} recebida! {len(cartas)} cartas enviadas pra equipe.\n"
-            "Se precisarem de algo, você recebe aqui.\n"
-            "Pra falar com a equipe: /responder sua mensagem"
-        )
     except Exception as e:
-        print("ERRO AO ENVIAR COLEÇÃO:", e)
-        pedidos(context).pop(chave, None)   # o rascunho continua salvo pra você tentar de novo
-        await m.reply_text("❌ Não consegui enviar sua coleção agora. Sua lista continua salva, tente /finalizar de novo em instantes.")
+        print("ERRO NOS AVISOS DA COLEÇÃO:", e)
+        traceback.print_exc()
+
+    await m.reply_text(
+        f"✅ Coleção #{n} recebida! {len(cartas)} cartas enviadas pra equipe.\n"
+        "Se precisarem de algo, você recebe aqui.\n"
+        "Pra falar com a equipe: /responder sua mensagem"
+    )
